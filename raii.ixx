@@ -86,7 +86,9 @@ public:
         {
             free();
             ptr_ = other.ptr_;
+            size_ = other.size_;
             other.ptr_ = nullptr;
+            other.size_ = 0;
         }
         return *this;
     }
@@ -104,7 +106,7 @@ public:
     template <typename T>
     [[nodiscard]] T* at(const SIZE_T offset) const noexcept
     {
-        return static_cast<T*>(ptr_ + offset);
+        return reinterpret_cast<T*>(static_cast<char*>(ptr_) + offset);
     }
 
     [[nodiscard]] bool is_valid() const noexcept { return ptr_ != nullptr; }
