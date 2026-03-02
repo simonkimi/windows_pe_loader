@@ -1,4 +1,5 @@
 #include <print>
+#include <vector>
 #include "pch.h"
 
 import raii;
@@ -22,11 +23,11 @@ size_t RvaToFileOffset(IMAGE_NT_HEADERS* ntHeaders, DWORD rva)
 
 int main()
 {
-    VirtualMemRaii versionDll = file::OpenAndReadFile(L"C:\\Windows\\System32\\version.dll");
-    std::println("version size: {} bytes", versionDll.size());
+    VirtualMemRaii dll = file::OpenAndReadFile(L"C:\\Windows\\System32\\kernel32.dll");
+    std::println("version size: {} bytes", dll.size());
 
     // DOS头
-    auto* dosHeader = versionDll.as<IMAGE_DOS_HEADER>();
+    auto* dosHeader = dll.as<IMAGE_DOS_HEADER>();
     if (dosHeader->e_magic != IMAGE_DOS_SIGNATURE)
     {
         std::println("Invalid DOS header");
@@ -35,7 +36,7 @@ int main()
 
     // PE头
     size_t offset = dosHeader->e_lfanew;
-    auto* ntHeaders = versionDll.at<IMAGE_NT_HEADERS>(dosHeader->e_lfanew);
+    auto* ntHeaders = dll.at<IMAGE_NT_HEADERS>(dosHeader->e_lfanew);
     offset += sizeof(IMAGE_NT_HEADERS);
     if (ntHeaders->Signature != IMAGE_NT_SIGNATURE)
     {
@@ -63,7 +64,7 @@ int main()
     size_t numSections = fileHeader->NumberOfSections;
     for (size_t i = 0; i < numSections; i++)
     {
-        auto* sectionHeader = versionDll.at<IMAGE_SECTION_HEADER>(offset);
+        auto* sectionHeader = dll.at<IMAGE_SECTION_HEADER>(offset);
         offset += sizeof(IMAGE_SECTION_HEADER);
         char* name = reinterpret_cast<char*>(sectionHeader->Name);
         std::println("Section {}: Name={}, VirtualAddress=0x{:X}, VirtualSize=0x{:X}, SizeOfRawData=0x{:X}, "
@@ -73,10 +74,35 @@ int main()
     }
 
     // 导出表
-    PIMAGE_DATA_DIRECTORY importDir = &optionalHeader->DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
-    size_t importDirOffset = RvaToFileOffset(ntHeaders, importDir->VirtualAddress);
+    PIMAGE_DATA_DIRECTORY exportDir = &optionalHeader->DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+    if (exportDir->VirtualAddress > 0)
+    {
+        size_t exportDirOffset = RvaToFileOffset(ntHeaders, exportDir->VirtualAddress);
+        IMAGE_EXPORT_DIRECTORY* exportTable = dll.at<IMAGE_EXPORT_DIRECTORY>(exportDirOffset);
+        DWORD* funcRVAs = dll.at<DWORD>(RvaToFileOffset(ntHeaders, exportTable->AddressOfFunctions));
+        DWORD* nameRVAs = dll.at<DWORD>(RvaToFileOffset(ntHeaders, exportTable->AddressOfNames));
+        WORD* nameOrds = dll.at<WORD>(RvaToFileOffset(ntHeaders, exportTable->AddressOfNameOrdinals));
 
-    auto *exportTable = versionDll.at<IMAGE_EXPORT_DIRECTORY>(importDirOffset);
+        // 遍历命名函数
+        for (size_t i = 0; i < exportTable->NumberOfNames; ++i)
+        {
+            WORD ordinal = nameOrds[i];  // 当前命名函数的序号
+            DWORD funcRVA = funcRVAs[ordinal];  // 当前函数地址的RVA
+            DWORD funcNameRVA = nameRVAs[i];  // 当前函数名的RVA
+            DWORD funcNameFileOffset = RvaToFileOffset(ntHeaders, funcNameRVA);
+            std::string funcName = dll.at<char>(funcNameFileOffset);
+            std::println("序号: {}, 函数名: {}, RVA: 0x{:X}", ordinal + exportTable->Base, funcName, funcRVA);
+        }
+    }
+
+    // 导入表
+    PIMAGE_DATA_DIRECTORY importDir = &optionalHeader->DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    if (importDir->VirtualAddress > 0)
+    {
+        size_t importDirOffset = RvaToFileOffset(ntHeaders, importDir->VirtualAddress);
+        IMAGE_IMPORT_DESCRIPTOR* importTable = dll.at<IMAGE_IMPORT_DESCRIPTOR>(importDirOffset);
+    }
+
 
     return 0;
 }
