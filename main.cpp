@@ -86,9 +86,9 @@ int main()
         // 遍历命名函数
         for (size_t i = 0; i < exportTable->NumberOfNames; ++i)
         {
-            WORD ordinal = nameOrds[i];  // 当前命名函数的序号
-            DWORD funcRVA = funcRVAs[ordinal];  // 当前函数地址的RVA
-            DWORD funcNameRVA = nameRVAs[i];  // 当前函数名的RVA
+            WORD ordinal = nameOrds[i]; // 当前命名函数的序号
+            DWORD funcRVA = funcRVAs[ordinal]; // 当前函数地址的RVA
+            DWORD funcNameRVA = nameRVAs[i]; // 当前函数名的RVA
             DWORD funcNameFileOffset = RvaToFileOffset(ntHeaders, funcNameRVA);
             std::string funcName = dll.at<char>(funcNameFileOffset);
             std::println("序号: {}, 函数名: {}, RVA: 0x{:X}", ordinal + exportTable->Base, funcName, funcRVA);
@@ -129,6 +129,28 @@ int main()
         }
     }
 
+    // 重定位表解析
+    PIMAGE_DATA_DIRECTORY relocationDir = &optionalHeader->DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
+    if (relocationDir->VirtualAddress > 0)
+    {
+        size_t offset = RvaToFileOffset(ntHeaders, relocationDir->VirtualAddress);
+        while (true)
+        {
+            PIMAGE_BASE_RELOCATION relocation = dll.at<IMAGE_BASE_RELOCATION>(offset);
+            if (relocation->SizeOfBlock == 0)
+                break;
+            WORD* baseReloc = dll.at<WORD>(offset + sizeof(IMAGE_BASE_RELOCATION));
+            uint32_t entryCount = (relocation->SizeOfBlock - sizeof(IMAGE_BASE_RELOCATION)) / sizeof(WORD);
+            for (size_t i = 0; i < entryCount; ++i)
+            {
+                WORD typeOffset = baseReloc[i];
+                BYTE relocType = (typeOffset >> 12) & 0x0F; // 高4位 类型
+                WORD relocOffset = typeOffset & 0x0FFF; // 低12位 偏移
+                std::println("reloc type: {}, offset: 0x{:X}", relocType, relocOffset);
+            }
 
+            offset += relocation->SizeOfBlock;
+        }
+    }
     return 0;
 }
