@@ -23,7 +23,7 @@ size_t RvaToFileOffset(IMAGE_NT_HEADERS* ntHeaders, DWORD rva)
 
 int main()
 {
-    VirtualMemRaii dll = file::OpenAndReadFile(L"C:\\Windows\\System32\\kernel32.dll");
+    VirtualMemRaii dll = file::OpenAndReadFile(L"C:\\Windows\\System32\\version.dll");
     std::println("version size: {} bytes", dll.size());
 
     // DOS头
@@ -69,7 +69,7 @@ int main()
         char* name = reinterpret_cast<char*>(sectionHeader->Name);
         std::println("Section {}: Name={}, VirtualAddress=0x{:X}, VirtualSize=0x{:X}, SizeOfRawData=0x{:X}, "
                      "PointerToRawData=0x{:X}",
-                     i, std::string_view(name, strnlen(name, 8)), sectionHeader->VirtualAddress,
+                     i, std::string_view(name, strlen(name)), sectionHeader->VirtualAddress,
                      sectionHeader->Misc.VirtualSize, sectionHeader->SizeOfRawData, sectionHeader->PointerToRawData);
     }
 
@@ -100,7 +100,33 @@ int main()
     if (importDir->VirtualAddress > 0)
     {
         size_t importDirOffset = RvaToFileOffset(ntHeaders, importDir->VirtualAddress);
-        IMAGE_IMPORT_DESCRIPTOR* importTable = dll.at<IMAGE_IMPORT_DESCRIPTOR>(importDirOffset);
+        while (true)
+        {
+            IMAGE_IMPORT_DESCRIPTOR* importTable = dll.at<IMAGE_IMPORT_DESCRIPTOR>(importDirOffset);
+            importDirOffset += sizeof(IMAGE_IMPORT_DESCRIPTOR);
+            if (importTable->Characteristics == 0)
+                break;
+            char* name = dll.at<char>(RvaToFileOffset(ntHeaders, importTable->Name));
+            std::println("名称: {}", std::string_view(name));
+
+            IMAGE_THUNK_DATA64* thunk =
+                dll.at<IMAGE_THUNK_DATA64>(RvaToFileOffset(ntHeaders, importTable->OriginalFirstThunk));
+            while (thunk->u1.Function != 0)
+            {
+                if (IMAGE_SNAP_BY_ORDINAL(thunk->u1.Ordinal))
+                {
+                    DWORD ordinal = IMAGE_ORDINAL(thunk->u1.Ordinal);
+                    std::println("  - Ordinal: {}", ordinal);
+                }
+                else
+                {
+                    IMAGE_IMPORT_BY_NAME* importName =
+                        dll.at<IMAGE_IMPORT_BY_NAME>(RvaToFileOffset(ntHeaders, thunk->u1.AddressOfData));
+                    std::println(" - Ordinal: {}, Name: {}", importName->Hint, std::string_view(importName->Name));
+                }
+                ++thunk;
+            }
+        }
     }
 
 
