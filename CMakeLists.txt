@@ -14,6 +14,7 @@ set(SOURCES
 set(CXX_MODULE_SOURCES
         raii.ixx
         file.ixx
+        read_pe.ixx
 )
 
 add_executable(pe_view ${SOURCES})
